@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react'
+import { createPortal } from 'react-dom'
 import { Link, useParams, useNavigate } from 'react-router-dom'
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet'
 import L from 'leaflet'
@@ -13,6 +14,7 @@ import ReviewForm from '../components/reviews/ReviewForm'
 import OwnerQuestPublicCard from '../components/owner/OwnerQuestPublicCard'
 import LoginModal from '../components/Auth/LoginModal'
 import { useAuth } from '../contexts/AuthContext'
+import { useIsDesktop } from '../hooks/useIsDesktop'
 import { getBusinessImages } from '../utils/placeImages'
 
 import { getBusinessById } from '../services/businesses.service'
@@ -53,11 +55,23 @@ function getMarkerIcon(type) {
   })
 }
 
+function normalizePhoneForTel(phone) {
+  if (!phone) return ''
+  const digits = String(phone).replace(/[^\d+]/g, '')
+  if (digits.startsWith('+')) return digits
+  if (digits.startsWith('63')) return `+${digits}`
+  if (digits.startsWith('0')) return `+63${digits.slice(1)}`
+  return digits
+}
+
 export default function BusinessDetailPage() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { user } = useAuth()
+  const isDesktop = useIsDesktop()
   const [isReportModalOpen, setIsReportModalOpen] = useState(false)
+  const [isCallModalOpen, setIsCallModalOpen] = useState(false)
+  const [phoneCopied, setPhoneCopied] = useState(false)
   const [business, setBusiness] = useState(null)
   const [loading, setLoading] = useState(true)
   const [reviews, setReviews] = useState([])
@@ -66,6 +80,31 @@ export default function BusinessDetailPage() {
   const [ownerQuests, setOwnerQuests] = useState([])
   const [ownerQuestsLoading, setOwnerQuestsLoading] = useState(true)
   const [authModalOpen, setAuthModalOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isCallModalOpen) return
+    const handleEsc = (e) => { if (e.key === 'Escape') setIsCallModalOpen(false) }
+    document.addEventListener('keydown', handleEsc)
+    return () => document.removeEventListener('keydown', handleEsc)
+  }, [isCallModalOpen])
+
+  const handleCallClick = (e) => {
+    if (!isDesktop) return
+    e.preventDefault()
+    setPhoneCopied(false)
+    setIsCallModalOpen(true)
+  }
+
+  const handleCopyPhone = async () => {
+    if (!business?.phone) return
+    try {
+      await navigator.clipboard.writeText(business.phone)
+      setPhoneCopied(true)
+      setTimeout(() => setPhoneCopied(false), 2000)
+    } catch {
+      setPhoneCopied(false)
+    }
+  }
 
   const loadReviews = useMemo(() => async () => {
     setReviewsLoading(true)
@@ -313,7 +352,8 @@ export default function BusinessDetailPage() {
                     </a>
                     {business.phone && (
                       <a
-                        href={`tel:${business.phone}`}
+                        href={`tel:${normalizePhoneForTel(business.phone)}`}
+                        onClick={handleCallClick}
                         className="inline-flex items-center justify-center gap-2 rounded-lg border border-gray-300 bg-white px-6 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50"
                       >
                         <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -492,7 +532,57 @@ export default function BusinessDetailPage() {
         targetId={business?.id}
         pageUrl={window.location.href}
       />
-      
+
+      {/* Desktop call notice */}
+      {isCallModalOpen && createPortal(
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setIsCallModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="call-desktop-title"
+            className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-amber-100">
+              <svg className="h-6 w-6 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z" />
+              </svg>
+            </div>
+            <h2 id="call-desktop-title" className="mt-4 text-center text-lg font-semibold text-gray-900">
+              Calling isn't available on this device
+            </h2>
+            <p className="mt-2 text-center text-sm text-gray-600">
+              Desktop and laptop browsers can't place phone calls. Use your phone to call {business?.name}.
+            </p>
+            {business?.phone && (
+              <p className="mt-3 text-center text-base font-semibold tracking-wide text-gray-900">
+                {business.phone}
+              </p>
+            )}
+            <div className="mt-5 flex gap-3">
+              <button
+                type="button"
+                onClick={handleCopyPhone}
+                className="flex-1 rounded-lg bg-emerald-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-emerald-700"
+              >
+                {phoneCopied ? 'Copied!' : 'Copy number'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsCallModalOpen(false)}
+                className="flex-1 rounded-lg border border-gray-300 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
       <Footer />
     </div>
   )
